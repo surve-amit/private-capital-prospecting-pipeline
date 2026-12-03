@@ -1,0 +1,368 @@
+{
+  "name": "Phase 1 - Boutique Discovery",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b0d63528-e14a-4e06-8e88-e46f89aec208",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://google.serper.dev/search",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "YOUR_SERPER_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"q\": \"site:linkedin.com/company/ \\\"private company\\\" \\\"M&A\\\" (\\\"deal sourcing\\\" OR \\\"virtual analyst\\\" OR \\\"private capital\\\")\",\n  \"num\": 10\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "b31b6990-a814-4304-90b3-c398e302b3ca",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "YOUR_GEMINI_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  JSON.stringify({\n    contents: [{\n      parts: [{\n        text: `Analyze this list of LinkedIn company search results. Filter ONLY for small/boutique private company data, M&A intelligence, or PE AI analytics firms (exclude giant corporations/consulting firms like Deloitte, PitchBook, S&P, or Moody's). Return JSON ONLY as an array of objects with keys: company_name (string), website_domain (infer clean domain like capdata.io or empty string), location (infer headquarters City, Country from the snippet/title or empty string if unknown), company_focus (2-sentence summary of their product), linkedin_url (exact link from the result). Results: ${JSON.stringify($json.organic)}`\n      }]\n    }]\n  })\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        512,
+        0
+      ],
+      "id": "3da3b621-6bf0-467c-a2ca-3512452b9b62",
+      "name": "HTTP Request1",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawText = $input.first().json.candidates[0].content.parts[0].text;\nconst cleaned = rawText.replace(/```json|```/g, '').trim();\nconst companies = JSON.parse(cleaned);\nreturn companies.map(company => ({ json: company }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        0
+      ],
+      "id": "5fe7acd3-1cd5-4df5-af9f-b0dc08ccd5a7",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://google.serper.dev/search",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "YOUR_SERPER_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  JSON.stringify({\n    q: `site:linkedin.com/in/ \"${$json.company_name}\" (\"Founder\" OR \"CEO\" OR \"Head of Data\" OR \"Head of Operations\")`,\n    num: 3\n  })\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        0
+      ],
+      "id": "d89235c4-83c3-4cff-835c-104979b255dc",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const companies = $('Code in JavaScript').all();\nconst searchResults = $input.all();\nconst rows = [];\nconst today = new Date().toISOString().split('T')[0];\n\nfor (let i = 0; i < companies.length; i++) {\n  const comp = companies[i].json;\n  const organic = (searchResults[i] && searchResults[i].json.organic) ? searchResults[i].json.organic : [];\n  const topPeople = organic.slice(0, 2);\n\n  if (topPeople.length > 0) {\n    for (const p of topPeople) {\n      const cleanTitle = (p.title || '').replace(/\\s*\\|\\s*LinkedIn.*$/i, '');\n      const parts = cleanTitle.split(/\\s+[-–—]\\s+/);\n      const contactName = (parts[0] || '').trim();\n      const role = (parts[1] || '').trim();\n\n      const firstName = contactName.split(' ')[0].toLowerCase().replace(/[^a-z]/g, '');\n      const domain = (comp.website_domain || '').replace(/^https?:\\/\\/(www\\.)?/, '').replace(/\\/.*$/, '').trim();\n      const email = (firstName && domain) ? `${firstName}@${domain}` : '';\n\n      rows.push({\n        json: {\n          Date: today,\n          Company: comp.company_name || '',\n          Website: domain,\n          Location: comp.location || '',\n          LinkedIn_URL: p.link || comp.linkedin_url || '',\n          Company_Focus: comp.company_focus || '',\n          Contact_Name: contactName,\n          Role: role,\n          Email: email,\n          Phone: '',\n          Action_Status: 'Pending Review'\n        }\n      });\n    }\n  } else {\n    rows.push({\n      json: {\n        Date: today,\n        Company: comp.company_name || '',\n        Website: comp.website_domain || '',\n        Location: comp.location || '',\n        LinkedIn_URL: comp.linkedin_url || '',\n        Company_Focus: comp.company_focus || '',\n        Contact_Name: '',\n        Role: '',\n        Email: '',\n        Phone: '',\n        Action_Status: 'Pending Review'\n      }\n    });\n  }\n}\n\nreturn rows;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        0
+      ],
+      "id": "95325519-6948-4602-8770-646ae1801a01",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "LinkedIn_URL"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Website",
+              "displayName": "Website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LinkedIn_URL",
+              "displayName": "LinkedIn_URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company_Focus",
+              "displayName": "Company_Focus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Contact_Name",
+              "displayName": "Contact_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Role",
+              "displayName": "Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Action_Status",
+              "displayName": "Action_Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Custom_Angle",
+              "displayName": "Custom_Angle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WhatsApp_Link",
+              "displayName": "WhatsApp_Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1408,
+        0
+      ],
+      "id": "1f981225-3a3a-4417-814c-06914a936d93",
+      "name": "Append or update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Jz8xSgg2SH1mEvKe",
+          "name": "Google Sheets account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f7625339-ad74-4cd5-8b10-4e3b7303ea74",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f172061f9b7fc7bfaf754661a45c6b3bc0ca79bc5c9634e42b2bbac665f7ba19"
+  },
+  "nodeGroups": [],
+  "id": "JDTLBryCmg47GrZH",
+  "tags": []
+}

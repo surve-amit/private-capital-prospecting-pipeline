@@ -1,0 +1,369 @@
+{
+  "name": "Phase 2 - Bespoke Outreach Drafter",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d5ff394d-e29f-4f5c-abbb-3ad376c3cab6",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Action_Status",
+              "lookupValue": "Approved"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "dca7a59d-783e-406a-9e9c-8f962f6493a3",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Jz8xSgg2SH1mEvKe",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "YOUR_GEMINI_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  JSON.stringify({\n    contents: [{\n      parts: [{\n        text: `Write a crisp, genuinely human cold email and a short WhatsApp follow-up on behalf of Amit Surve.\n\nSTRICT FORMATTING RULES FOR email_body:\nUse exact double line breaks (\\\\n\\\\n) matching this 4-block structure:\nBlock 1: Hi ${$json.Contact_Name.split(' ')[0]},\nBlock 2: 2 short sentences directly referencing ${$json.Company}'s specific product/focus and ${$json.Custom_Angle || 'private market data operations'}. No flattery.\nBlock 3: 2 short sentences stating Amit's background (17+ years in financial research and M&A data operations, scaling database engines, building high-performing analyst teams, and driving operational transformation for global analytics firms using AI-enabled data workflows) and asking if they are open to a quick 15-minute intro call next week.\nBlock 4: Best,\\\\nAmit Surve\n\nTONE RULES (CRITICAL):\n- Total email_body under 85 words.\n- Sound like an experienced M&A data operations leader writing directly from his phone—natural, direct, zero corporate fluff.\n- BANNED PHRASES: \"caught my attention\", \"compare notes\", \"peer-to-peer\", \"delivers critical\", \"testament to\", \"landscape\", \"synergy\", \"backend architecture\".\n- email_subject: 3 to 5 lowercase/sentence-case words that look like an internal or peer email (e.g., \"M&A data ops / ${$json.Company}\").\n- whatsapp_note: Under 30 words, casual, mentioning the email just sent.\n\nReturn JSON ONLY (no markdown) with keys: email_subject, email_body, whatsapp_note.\n\nContact: ${$json.Contact_Name} (${$json.Role}) at ${$json.Company}\nCompany Focus: ${$json.Company_Focus}\nCustom Angle: ${$json.Custom_Angle || 'M&A data quality and AI-assisted research workflows'}`\n      }]\n    }]\n  })\n}}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6000
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "7bef55b0-9205-4bfe-b148-3e3e475603f0",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const approvedRows = $('Get row(s) in sheet').all();\nconst aiResponses = $input.all();\nconst output = [];\n\nfor (let i = 0; i < approvedRows.length; i++) {\n  const row = approvedRows[i].json;\n  const rawText = aiResponses[i].json.candidates[0].content.parts[0].text;\n  const cleaned = rawText.replace(/```json|```/g, '').trim();\n  const draft = JSON.parse(cleaned);\n\n  const cleanPhone = String(row.Phone || '').replace(/[^0-9]/g, '');\n  const encodedMsg = encodeURIComponent(draft.whatsapp_note || '');\n  const waLink = cleanPhone\n    ? `https://wa.me/${cleanPhone}?text=${encodedMsg}`\n    : `https://wa.me/?text=${encodedMsg}`;\n\n  output.push({\n    json: {\n      row_number: row.row_number,\n      Email: row.Email,\n      Contact_Name: row.Contact_Name,\n      Company: row.Company,\n      email_subject: draft.email_subject,\n      email_body: draft.email_body,\n      WhatsApp_Link: waLink,\n      Action_Status: 'Drafted'\n    }\n  });\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "5e1d07d1-5088-4424-8200-2325adfb0d5e",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_body }}",
+        "options": {
+          "sendTo": "={{ $json.Email }}"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        0
+      ],
+      "id": "d4afd679-e46b-4afb-9e95-1976db23aafa",
+      "name": "Create a draft",
+      "webhookId": "3767301c-cd96-4c31-9f84-742c33f6fe93",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "0INdQQMGXc6TejgR",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Code in JavaScript').item.json.row_number }}",
+            "Action_Status": "Drafted",
+            "WhatsApp_Link": "={{ $('Code in JavaScript').item.json.WhatsApp_Link }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Website",
+              "displayName": "Website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Location",
+              "displayName": "Location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "LinkedIn_URL",
+              "displayName": "LinkedIn_URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company_Focus",
+              "displayName": "Company_Focus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Contact_Name",
+              "displayName": "Contact_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Role",
+              "displayName": "Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Action_Status",
+              "displayName": "Action_Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Custom_Angle",
+              "displayName": "Custom_Angle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "WhatsApp_Link",
+              "displayName": "WhatsApp_Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "8ae4d07c-1008-4254-99f3-9f85e38124a1",
+      "name": "Update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Jz8xSgg2SH1mEvKe",
+          "name": "Google Sheets account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Create a draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a draft": {
+      "main": [
+        [
+          {
+            "node": "Update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "de23cfb2-3dc9-4450-bf18-42c221b50995",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f172061f9b7fc7bfaf754661a45c6b3bc0ca79bc5c9634e42b2bbac665f7ba19"
+  },
+  "nodeGroups": [],
+  "id": "1IsMeuPT4g1P5DbG",
+  "tags": []
+}
